@@ -1,23 +1,23 @@
 <?php
 
-namespace App\Http\Controllers\Api;
+namespace App\Http\Controllers\Api\V1;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\ContentItem\StoreContentItemRequest;
+use App\Http\Requests\ContentItem\UpdateContentItemRequest;
 use App\Http\Resources\ContentItemResource;
 use App\Models\ContentItem;
+use App\Services\ContentItemService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Str;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use OpenApi\Attributes as OA;
 
 class ContentItemApiController extends Controller
 {
-    private const WITH_RELATIONS = [
-        'category:id,name,slug',
-        'author:id,name',
-        'mediaFiles:id,file_name,mime_type',
-        'tariffs:id,name,monthly_fee',
-    ];
+    public function __construct(
+        private readonly ContentItemService $contentItemService,
+    ) {}
 
     #[OA\Get(
         path: '/content-items',
@@ -32,17 +32,14 @@ class ContentItemApiController extends Controller
             new OA\Response(response: 200, description: 'Успішне отримання списку'),
         ]
     )]
-    public function index(Request $request): JsonResponse
+    public function index(Request $request): AnonymousResourceCollection
     {
-        $items = ContentItem::query()
-            ->with(self::WITH_RELATIONS)
-            ->when($request->query('type'), fn ($q, $type) => $q->where('type', $type))
-            ->when($request->query('status'), fn ($q, $status) => $q->where('status', $status))
-            ->when($request->query('category_id'), fn ($q, $id) => $q->where('category_id', $id))
-            ->latest('created_at')
-            ->paginate(15);
+        $items = $this->contentItemService->getPaginatedList(
+            filters: $request->only(['type', 'status', 'category_id']),
+            perPage: 15,
+        );
 
-        return ContentItemResource::collection($items)->response();
+        return ContentItemResource::collection($items);
     }
 
     #[OA\Post(
@@ -71,35 +68,16 @@ class ContentItemApiController extends Controller
             new OA\Response(response: 422, description: 'Помилка валідації вхідних даних'),
         ]
     )]
-    public function store(Request $request): JsonResponse
+    public function store(StoreContentItemRequest $request): JsonResponse
     {
         $this->authorize('create', ContentItem::class);
 
-        $validated = $request->validate([
-            'title' => ['required', 'string', 'min:3', 'max:255'],
-            'type' => ['required', 'string', 'in:news,promotion'],
-            'body' => ['required', 'string', 'min:10'],
-            'category_id' => ['required', 'integer', 'exists:categories,id'],
-            'media_files' => ['nullable', 'array'],
-            'media_files.*' => ['integer', 'exists:media_files,id'],
-            'tariffs' => ['nullable', 'array'],
-            'tariffs.*' => ['integer', 'exists:tariffs,id'],
-        ]);
+        $item = $this->contentItemService->createItem(
+            $request->validated(),
+            $request->user(),
+        );
 
-        $item = ContentItem::create([
-            'title' => $validated['title'],
-            'type' => $validated['type'],
-            'body' => $validated['body'],
-            'category_id' => $validated['category_id'],
-            'slug' => $this->uniqueSlug($validated['title']),
-            'status' => ContentItem::STATUS_PENDING,
-            'author_id' => $request->user()->id,
-        ]);
-
-        $item->mediaFiles()->sync($validated['media_files'] ?? []);
-        $item->tariffs()->sync($validated['tariffs'] ?? []);
-
-        return (new ContentItemResource($item->load(self::WITH_RELATIONS)))
+        return (new ContentItemResource($item))
             ->response()
             ->setStatusCode(201);
     }
@@ -116,9 +94,16 @@ class ContentItemApiController extends Controller
             new OA\Response(response: 404, description: 'Матеріал не знайдено'),
         ]
     )]
-    public function show(ContentItem $contentItem): JsonResponse
+    public function show(ContentItem $contentItem): ContentItemResource
     {
-        return (new ContentItemResource($contentItem->load(self::WITH_RELATIONS)))->response();
+        return new ContentItemResource(
+            $contentItem->load([
+                'category:id,name,slug',
+                'author:id,name',
+                'mediaFiles:id,file_name,mime_type',
+                'tariffs:id,name,monthly_fee',
+            ])
+        );
     }
 
     #[OA\Put(
@@ -149,33 +134,13 @@ class ContentItemApiController extends Controller
             new OA\Response(response: 422, description: 'Помилка валідації вхідних даних'),
         ]
     )]
-    public function update(Request $request, ContentItem $contentItem): JsonResponse
+    public function update(UpdateContentItemRequest $request, ContentItem $contentItem): ContentItemResource
     {
         $this->authorize('update', $contentItem);
 
-        $validated = $request->validate([
-            'title' => ['sometimes', 'string', 'min:3', 'max:255'],
-            'type' => ['sometimes', 'string', 'in:news,promotion'],
-            'body' => ['sometimes', 'string', 'min:10'],
-            'category_id' => ['sometimes', 'integer', 'exists:categories,id'],
-            'media_files' => ['sometimes', 'array'],
-            'media_files.*' => ['integer', 'exists:media_files,id'],
-            'tariffs' => ['sometimes', 'array'],
-            'tariffs.*' => ['integer', 'exists:tariffs,id'],
-        ]);
+        $item = $this->contentItemService->updateItem($contentItem, $request->validated());
 
-        $contentItem->update(collect($validated)->except(['media_files', 'tariffs'])->all());
-        $contentItem->status = ContentItem::STATUS_PENDING;
-        $contentItem->save();
-
-        if (array_key_exists('media_files', $validated)) {
-            $contentItem->mediaFiles()->sync($validated['media_files']);
-        }
-        if (array_key_exists('tariffs', $validated)) {
-            $contentItem->tariffs()->sync($validated['tariffs']);
-        }
-
-        return (new ContentItemResource($contentItem->load(self::WITH_RELATIONS)))->response();
+        return new ContentItemResource($item);
     }
 
     #[OA\Delete(
@@ -196,26 +161,11 @@ class ContentItemApiController extends Controller
     {
         $this->authorize('delete', $contentItem);
 
-        $id = $contentItem->id;
-        $contentItem->delete();
+        $this->contentItemService->deleteItem($contentItem);
 
         return response()->json([
             'status' => 'deleted',
-            'data' => ['id' => $id],
+            'data' => ['id' => $contentItem->id],
         ]);
-    }
-
-    private function uniqueSlug(string $title): string
-    {
-        $slug = Str::slug($title);
-        $candidate = $slug;
-        $i = 2;
-
-        while (ContentItem::where('slug', $candidate)->exists()) {
-            $candidate = $slug.'-'.$i;
-            $i++;
-        }
-
-        return $candidate;
     }
 }
