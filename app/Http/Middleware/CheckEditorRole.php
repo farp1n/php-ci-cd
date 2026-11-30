@@ -10,19 +10,30 @@ class CheckEditorRole
 {
     /**
      * Дозволяє операції модифікації контенту лише ролям editor/administrator.
-     * Решта запитів проходять без обмежень (публічний перегляд).
+     * Роль визначається з заголовка X-User-Role (JSON API) або зі сесії
+     * (веб-форми; до впровадження авторизації у ЛР №8 виставляється демо-механізмом).
+     * Публічний перегляд (GET/HEAD) не обмежується.
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (! $request->isMethod('get') && ! $request->isMethod('head')) {
-            $role = $request->header('X-User-Role');
+        if ($request->isMethod('get') || $request->isMethod('head')) {
+            return $next($request);
+        }
 
-            if (! in_array($role, ['editor', 'administrator'], true)) {
+        $role = $request->header('X-User-Role')
+            ?? $request->session()->get('cms_role', 'subscriber');
+
+        if (! in_array($role, ['editor', 'administrator'], true)) {
+            if ($request->expectsJson()) {
                 return response()->json([
                     'status' => 'access_denied',
                     'message' => 'Створення та редагування контент-матеріалів дозволено лише ролям editor та administrator.',
                 ], 403);
             }
+
+            return redirect()->back()
+                ->withInput()
+                ->with('error', 'Створення та редагування контент-матеріалів дозволено лише ролям editor та administrator.');
         }
 
         $response = $next($request);

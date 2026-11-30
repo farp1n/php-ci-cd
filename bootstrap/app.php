@@ -17,12 +17,8 @@ return Application::configure(basePath: dirname(__DIR__))
             'editor.role' => CheckEditorRole::class,
         ]);
 
-        // Тимчасове виключення CSRF для JSON-ендпоінтів (тестування через cURL/Postman);
-        // для Blade-форм у ЛР №7 захист @csrf залишиться активним
-        $middleware->validateCsrfTokens(except: [
-            'content-items',
-            'content-items/*',
-        ]);
+        // CSRF-захист активний для всіх веб-форм (директива @csrf);
+        // у тестах VerifyCsrfToken автоматично пропускається
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //
