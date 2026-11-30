@@ -1,52 +1,29 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
+use App\Models\Tariff;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class TariffController extends Controller
 {
     /**
-     * Каталог тарифних планів оператора (in-memory, ЛР №6 → Eloquent).
+     * Display a listing of tariffs (активні, із сумісними послугами).
      */
-    private array $tariffs = [
-        [
-            'id' => 1,
-            'name' => 'Базовий',
-            'monthly_fee' => 150.00,
-            'data_limit_gb' => 20,
-            'minutes' => 300,
-            'sms' => 100,
-            'is_archived' => false,
-        ],
-        [
-            'id' => 2,
-            'name' => 'Стандарт',
-            'monthly_fee' => 250.00,
-            'data_limit_gb' => 50,
-            'minutes' => 1000,
-            'sms' => 500,
-            'is_archived' => false,
-        ],
-        [
-            'id' => 3,
-            'name' => 'Преміум',
-            'monthly_fee' => 400.00,
-            'data_limit_gb' => null,
-            'minutes' => null,
-            'sms' => null,
-            'is_archived' => false,
-        ],
-    ];
-
-    /**
-     * Display a listing of tariffs for subscribers.
-     */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $tariffs = Tariff::query()
+            ->with('services:id,code,name,price')
+            ->when(! $request->boolean('include_archived'), fn ($q) => $q->where('is_archived', false))
+            ->orderBy('monthly_fee')
+            ->get();
+
         return response()->json([
             'status' => 'success',
-            'data' => $this->tariffs,
+            'data' => $tariffs,
         ], 200);
     }
 
@@ -55,17 +32,18 @@ class TariffController extends Controller
      */
     public function show(string $id): JsonResponse
     {
-        $tariffId = (int) $id;
+        $tariff = Tariff::with([
+            'services:id,code,name,price',
+            'contentItems:id,type,title,status',
+        ])->find((int) $id);
 
-        foreach ($this->tariffs as $tariff) {
-            if ($tariff['id'] === $tariffId) {
-                return response()->json(['status' => 'success', 'data' => $tariff], 200);
-            }
+        if ($tariff === null) {
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Тариф із зазначеним ідентифікатором не знайдено.',
+            ], 404);
         }
 
-        return response()->json([
-            'status' => 'error',
-            'message' => 'Тариф із зазначеним ідентифікатором не знайдено.',
-        ], 404);
+        return response()->json(['status' => 'success', 'data' => $tariff], 200);
     }
 }

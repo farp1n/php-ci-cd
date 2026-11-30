@@ -24,6 +24,8 @@ jobs:
       run: echo "MY_SUPER_SECRET_KEY=${{ secrets.MY_SUPER_SECRET_KEY }}"
     - name: Generate Application Key
       run: php artisan key:generate
+    - name: Ensure SQLite database exists
+      run: touch database/database.sqlite
     - name: Lint code with Pint
       run: ./vendor/bin/pint --test
     - name: Run Application Tests
