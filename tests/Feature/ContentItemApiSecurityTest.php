@@ -72,7 +72,7 @@ class ContentItemApiSecurityTest extends TestCase
 
         $response->assertStatus(201)
             ->assertJsonStructure([
-                'data' => ['id', 'title', 'type', 'body', 'status', 'author_id', 'category_id'],
+                'data' => ['id', 'title', 'slug', 'type', 'body', 'status', 'author_id'],
             ])
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.author_id', $editor->id);
