@@ -1,6 +1,9 @@
 <?php
 
+use App\Http\Controllers\CategoryController;
 use App\Http\Controllers\ContentItemController;
+use App\Http\Controllers\ServiceController;
+use App\Http\Controllers\SubscriptionController;
 use App\Http\Controllers\TariffController;
 use Illuminate\Support\Facades\Route;
 
@@ -16,6 +19,24 @@ Route::get('/health', fn () => response()->json(['status' => 'OK', 'timestamp' =
 Route::prefix('tariffs')->name('tariffs.')->group(function () {
     Route::get('/', [TariffController::class, 'index'])->name('index');
     Route::get('/{id}', [TariffController::class, 'show'])->whereNumber('id')->name('show');
+});
+
+// Каталог додаткових послуг оператора
+Route::prefix('services')->name('services.')->group(function () {
+    Route::get('/', [ServiceController::class, 'index'])->name('index');
+    Route::get('/{id}', [ServiceController::class, 'show'])->whereNumber('id')->name('show');
+});
+
+// Категорії контенту (дерево розділів CMS)
+Route::prefix('categories')->name('categories.')->group(function () {
+    Route::get('/', [CategoryController::class, 'index'])->name('index');
+    Route::get('/{id}', [CategoryController::class, 'show'])->whereNumber('id')->name('show');
+});
+
+// Підписки абонентів на послуги
+Route::prefix('subscriptions')->name('subscriptions.')->group(function () {
+    Route::get('/', [SubscriptionController::class, 'index'])->name('index');
+    Route::get('/{id}', [SubscriptionController::class, 'show'])->whereNumber('id')->name('show');
 });
 
 // Керування контент-матеріалами CMS (новини, акції)

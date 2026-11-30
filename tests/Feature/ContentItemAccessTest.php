@@ -1,18 +1,24 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Tests\Feature;
 
+use App\Models\Category;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ContentItemAccessTest extends TestCase
 {
+    use RefreshDatabase;
+
     private function validPayload(): array
     {
         return [
             'title' => 'Акція: безлімітний роумінг на вихідні',
             'type' => 'promotion',
             'body' => 'Підключіть пакет «Роумінг Європа» зі знижкою 30% до 30.11.2026.',
-            'category' => 'promotions',
+            'category_id' => Category::factory()->create()->id,
         ];
     }
 
@@ -54,7 +60,6 @@ class ContentItemAccessTest extends TestCase
     {
         $response = $this->withHeaders([
             'X-User-Role' => 'editor',
-            'X-Author-Name' => 'Олена Коваль',
         ])->postJson('/content-items', $this->validPayload());
 
         $response->assertStatus(201)

@@ -1,62 +1,39 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Controllers;
 
+use App\Models\ContentItem;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 class ContentItemController extends Controller
 {
     /**
-     * Тимчасове in-memory сховище контент-матеріалів CMS.
-     * У ЛР №6 буде замінено на моделі Eloquent ORM та таблиці БД.
+     * Зв'язки, що підвантажуються для списку та картки матеріалу.
+     * Eager Loading уникає проблеми N+1 запитів.
      */
-    private array $items = [
-        [
-            'id' => 1,
-            'type' => 'news',
-            'title' => 'Запуск 4G у Києві',
-            'body' => 'Мобільний оператор повідомляє про старт комерційної експлуатації мережі 4G у Києві.',
-            'category' => 'network',
-            'status' => 'published',
-            'author' => 'Олена Коваль',
-            'created_at' => '2026-10-01 09:00:00',
-        ],
-        [
-            'id' => 2,
-            'type' => 'promotion',
-            'title' => 'Акція: -30% на пакет «Роумінг Європа»',
-            'body' => 'Знижка 30% на перший місяць підключення пакета роумінгу до 30.11.2026.',
-            'category' => 'promotions',
-            'status' => 'pending',
-            'author' => 'Ігор Савченко',
-            'created_at' => '2026-11-10 14:30:00',
-        ],
-        [
-            'id' => 3,
-            'type' => 'news',
-            'title' => 'Нові тарифні плани з безлімітним 5G',
-            'body' => 'Оновлено лінійку тарифів: додано безлімітний інтернет на швидкості до 1 Гбіт/с.',
-            'category' => 'tariffs',
-            'status' => 'published',
-            'author' => 'Олена Коваль',
-            'created_at' => '2026-09-15 11:00:00',
-        ],
+    private const WITH_RELATIONS = [
+        'category:id,name,slug',
+        'author:id,name',
+        'mediaFiles:id,file_name,alt_text',
+        'tariffs:id,name,monthly_fee',
     ];
 
     /**
-     * Display a listing of the content items.
+     * Display a listing of the content items (з пагінацією та фільтрами).
      */
     public function index(Request $request): JsonResponse
     {
-        $items = $this->items;
-
-        if ($type = $request->query('type')) {
-            $items = array_values(array_filter(
-                $items,
-                fn (array $item): bool => $item['type'] === $type,
-            ));
-        }
+        $items = ContentItem::query()
+            ->with(self::WITH_RELATIONS)
+            ->when($request->query('type'), fn ($q, $type) => $q->where('type', $type))
+            ->when($request->query('status'), fn ($q, $status) => $q->where('status', $status))
+            ->when($request->query('category_id'), fn ($q, $id) => $q->where('category_id', $id))
+            ->latest('created_at')
+            ->paginate(15);
 
         return response()->json([
             'status' => 'success',
@@ -65,18 +42,7 @@ class ContentItemController extends Controller
     }
 
     /**
-     * Show the form for creating a new resource.
-     */
-    public function create(): JsonResponse
-    {
-        return response()->json([
-            'status' => 'info',
-            'message' => 'Форми керування контентом будуть реалізовані у ЛР №7 (Blade).',
-        ], 200);
-    }
-
-    /**
-     * Store a newly created content item in storage.
+     * Store a newly created content item (статус pending — на модерацію).
      */
     public function store(Request $request): JsonResponse
     {
@@ -84,25 +50,36 @@ class ContentItemController extends Controller
             'title' => ['required', 'string', 'min:3', 'max:255'],
             'type' => ['required', 'string', 'in:news,promotion'],
             'body' => ['required', 'string', 'min:10'],
-            'category' => ['required', 'string', 'max:100'],
+            'category_id' => ['required', 'integer', 'exists:categories,id'],
+            'media_files' => ['nullable', 'array'],
+            'media_files.*' => ['integer', 'exists:media_files,id'],
+            'tariffs' => ['nullable', 'array'],
+            'tariffs.*' => ['integer', 'exists:tariffs,id'],
         ]);
 
-        $newItem = [
-            'id' => count($this->items) + 1,
-            'type' => $validated['type'],
+        $item = ContentItem::create([
             'title' => $validated['title'],
+            'type' => $validated['type'],
             'body' => $validated['body'],
-            'category' => $validated['category'],
-            'status' => 'pending',
-            'author' => $request->header('X-Author-Name', 'unknown'),
-            'created_at' => now()->format('Y-m-d H:i:s'),
-        ];
+            'category_id' => $validated['category_id'],
+            'slug' => $this->uniqueSlug($validated['title']),
+            'status' => ContentItem::STATUS_PENDING,
+            'author_id' => $request->user()?->id,
+        ]);
 
-        $this->items[] = $newItem;
+        // Синхронізація зв'язків M:M (медіафайли та тарифи акції)
+        if (! empty($validated['media_files'])) {
+            $item->mediaFiles()->sync($validated['media_files']);
+        }
+        if (! empty($validated['tariffs'])) {
+            $item->tariffs()->sync($validated['tariffs']);
+        }
+
+        $item->load(self::WITH_RELATIONS);
 
         return response()->json([
             'status' => 'created',
-            'data' => $newItem,
+            'data' => $item,
         ], 201);
     }
 
@@ -111,37 +88,23 @@ class ContentItemController extends Controller
      */
     public function show(string $id): JsonResponse
     {
-        $item = $this->findItem((int) $id);
+        $item = ContentItem::with(self::WITH_RELATIONS)->find((int) $id);
 
         if ($item === null) {
-            return response()->json([
-                'status' => 'error',
-                'message' => 'Контент-матеріал із зазначеним ідентифікатором не знайдено.',
-            ], 404);
+            return $this->notFound();
         }
 
         return response()->json(['status' => 'success', 'data' => $item], 200);
     }
 
     /**
-     * Show the form for editing the specified resource.
-     */
-    public function edit(string $id): JsonResponse
-    {
-        return response()->json([
-            'status' => 'info',
-            'message' => 'Форми редагування будуть реалізовані у ЛР №7 (Blade).',
-        ], 200);
-    }
-
-    /**
-     * Update the specified content item in storage.
+     * Update the specified content item (редагування → повторна модерація).
      */
     public function update(Request $request, string $id): JsonResponse
     {
-        $index = $this->findIndex((int) $id);
+        $item = ContentItem::find((int) $id);
 
-        if ($index === null) {
+        if ($item === null) {
             return $this->notFound();
         }
 
@@ -149,55 +112,63 @@ class ContentItemController extends Controller
             'title' => ['sometimes', 'string', 'min:3', 'max:255'],
             'type' => ['sometimes', 'string', 'in:news,promotion'],
             'body' => ['sometimes', 'string', 'min:10'],
-            'category' => ['sometimes', 'string', 'max:100'],
+            'category_id' => ['sometimes', 'integer', 'exists:categories,id'],
+            'media_files' => ['sometimes', 'array'],
+            'media_files.*' => ['integer', 'exists:media_files,id'],
+            'tariffs' => ['sometimes', 'array'],
+            'tariffs.*' => ['integer', 'exists:tariffs,id'],
         ]);
 
-        $this->items[$index] = array_merge($this->items[$index], $validated);
-        $this->items[$index]['status'] = 'pending';
+        $item->update(collect($validated)->except(['media_files', 'tariffs'])->all());
+        $item->status = ContentItem::STATUS_PENDING;
+        $item->save();
+
+        if (array_key_exists('media_files', $validated)) {
+            $item->mediaFiles()->sync($validated['media_files']);
+        }
+        if (array_key_exists('tariffs', $validated)) {
+            $item->tariffs()->sync($validated['tariffs']);
+        }
+
+        $item->load(self::WITH_RELATIONS);
 
         return response()->json([
             'status' => 'success',
-            'data' => $this->items[$index],
+            'data' => $item,
         ], 200);
     }
 
     /**
-     * Remove the specified content item from storage.
+     * Remove the specified content item (каскадно видаляє ревізії та pivot-зв'язки).
      */
     public function destroy(string $id): JsonResponse
     {
-        $index = $this->findIndex((int) $id);
+        $item = ContentItem::find((int) $id);
 
-        if ($index === null) {
+        if ($item === null) {
             return $this->notFound();
         }
 
-        $removed = $this->items[$index];
-        unset($this->items[$index]);
-        $this->items = array_values($this->items);
+        $item->delete();
 
         return response()->json([
             'status' => 'deleted',
-            'data' => $removed,
+            'data' => ['id' => (int) $id],
         ], 200);
     }
 
-    private function findItem(int $id): ?array
+    private function uniqueSlug(string $title): string
     {
-        $index = $this->findIndex($id);
+        $slug = Str::slug($title);
+        $candidate = $slug;
+        $i = 2;
 
-        return $index === null ? null : $this->items[$index];
-    }
-
-    private function findIndex(int $id): ?int
-    {
-        foreach ($this->items as $index => $item) {
-            if ($item['id'] === $id) {
-                return $index;
-            }
+        while (ContentItem::where('slug', $candidate)->exists()) {
+            $candidate = $slug.'-'.$i;
+            $i++;
         }
 
-        return null;
+        return $candidate;
     }
 
     private function notFound(): JsonResponse
