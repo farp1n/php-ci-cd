@@ -1,18 +1,22 @@
 <?php
 
-use App\Http\Controllers\CategoryController;
-use App\Http\Controllers\ContentItemController;
-use App\Http\Controllers\ServiceController;
-use App\Http\Controllers\SubscriptionController;
-use App\Http\Controllers\TariffController;
-use App\Http\Controllers\WebAuthController;
+declare(strict_types=1);
+
+use App\Http\Controllers\HealthCheckController;
+use App\Http\Controllers\Web\CategoryController;
+use App\Http\Controllers\Web\ContentItemController;
+use App\Http\Controllers\Web\HomeController;
+use App\Http\Controllers\Web\ServiceController;
+use App\Http\Controllers\Web\SubscriptionController;
+use App\Http\Controllers\Web\TariffController;
+use App\Http\Controllers\Web\WebAuthController;
 use Illuminate\Support\Facades\Route;
 
 // Головна сторінка застосунку
-Route::get('/', fn () => view('home'))->name('home');
+Route::get('/', HomeController::class)->name('home');
 
 // Службовий ендпоінт перевірки стану системи
-Route::get('/health', fn () => response()->json(['status' => 'OK', 'timestamp' => now()]));
+Route::get('/health', HealthCheckController::class);
 
 // Маршрути автентифікації для гостей
 Route::middleware('guest')->group(function () {
