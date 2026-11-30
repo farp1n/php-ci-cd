@@ -71,6 +71,9 @@ class ContentItemApiSecurityTest extends TestCase
         $response = $this->postJson('/api/v1/content-items', $this->validPayload());
 
         $response->assertStatus(201)
+            ->assertJsonStructure([
+                'data' => ['id', 'title', 'type', 'body', 'status', 'author_id', 'category_id'],
+            ])
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.author_id', $editor->id);
 
