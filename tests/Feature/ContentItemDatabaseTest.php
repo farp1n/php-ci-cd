@@ -7,13 +7,23 @@ namespace Tests\Feature;
 use App\Models\Category;
 use App\Models\ContentItem;
 use App\Models\MediaFile;
+use App\Models\Role;
 use App\Models\Tariff;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 class ContentItemDatabaseTest extends TestCase
 {
     use RefreshDatabase;
+
+    private function userWithRole(string $slug, string $name): User
+    {
+        $role = Role::firstOrCreate(['slug' => $slug], ['name' => $name]);
+
+        return User::factory()->create(['role_id' => $role->id]);
+    }
 
     /**
      * Перевіряє вибірку матеріалів із підвантаженими зв'язками (Eager Loading).
@@ -28,7 +38,7 @@ class ContentItemDatabaseTest extends TestCase
         ]);
         $item->mediaFiles()->attach(MediaFile::factory()->create()->id);
 
-        $response = $this->getJson('/content-items');
+        $response = $this->getJson('/api/v1/content-items');
 
         $response->assertStatus(200)
             ->assertJsonFragment(['title' => 'Знижка -50% на роумінг'])
@@ -41,6 +51,7 @@ class ContentItemDatabaseTest extends TestCase
      */
     public function test_can_create_content_item_with_category_and_pivots_in_database(): void
     {
+        $editor = $this->userWithRole('editor', 'Контент-менеджер');
         $category = Category::factory()->create();
         $media = MediaFile::factory()->count(2)->create();
         $tariffs = Tariff::factory()->count(2)->create();
@@ -54,8 +65,9 @@ class ContentItemDatabaseTest extends TestCase
             'tariffs' => $tariffs->pluck('id')->toArray(),
         ];
 
-        $response = $this->withHeaders(['X-User-Role' => 'editor'])
-            ->postJson('/content-items', $payload);
+        Sanctum::actingAs($editor);
+
+        $response = $this->postJson('/api/v1/content-items', $payload);
 
         $response->assertStatus(201);
 
@@ -65,6 +77,7 @@ class ContentItemDatabaseTest extends TestCase
             'type' => 'promotion',
             'status' => 'pending',
             'category_id' => $category->id,
+            'author_id' => $editor->id,
         ]);
 
         $itemId = $response->json('data.id');
@@ -91,15 +104,16 @@ class ContentItemDatabaseTest extends TestCase
      */
     public function test_destroy_removes_content_item_and_its_revisions(): void
     {
+        $admin = $this->userWithRole('administrator', 'Адміністратор');
         $item = ContentItem::factory()->create();
         $item->revisions()->create([
             'editor_id' => null,
             'body' => 'Початкова версія тексту матеріалу.',
         ]);
 
-        $this->withHeaders(['X-User-Role' => 'administrator'])
-            ->deleteJson('/content-items/'.$item->id)
-            ->assertStatus(200);
+        Sanctum::actingAs($admin);
+
+        $this->deleteJson('/api/v1/content-items/'.$item->id)->assertStatus(200);
 
         $this->assertDatabaseMissing('content_items', ['id' => $item->id]);
         $this->assertDatabaseMissing('revisions', ['content_item_id' => $item->id]);

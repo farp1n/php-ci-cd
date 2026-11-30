@@ -57,6 +57,8 @@ class ContentItemController extends Controller
      */
     public function create(): View
     {
+        $this->authorize('create', ContentItem::class);
+
         return view('content-items.create', $this->formData());
     }
 
@@ -65,6 +67,8 @@ class ContentItemController extends Controller
      */
     public function store(Request $request): JsonResponse|RedirectResponse
     {
+        $this->authorize('create', ContentItem::class);
+
         $validated = $request->validate($this->rules());
 
         $item = ContentItem::create([
@@ -74,7 +78,7 @@ class ContentItemController extends Controller
             'category_id' => $validated['category_id'],
             'slug' => $this->uniqueSlug($validated['title']),
             'status' => ContentItem::STATUS_PENDING,
-            'author_id' => $request->user()?->id,
+            'author_id' => auth()->id(),
         ]);
 
         // Синхронізація зв'язків M:M (медіафайли та тарифи акції)
@@ -114,6 +118,8 @@ class ContentItemController extends Controller
      */
     public function edit(ContentItem $contentItem): View
     {
+        $this->authorize('update', $contentItem);
+
         $contentItem->load(['mediaFiles:id', 'tariffs:id']);
 
         return view('content-items.edit', $this->formData($contentItem));
@@ -124,6 +130,8 @@ class ContentItemController extends Controller
      */
     public function update(Request $request, ContentItem $contentItem): JsonResponse|RedirectResponse
     {
+        $this->authorize('update', $contentItem);
+
         $validated = $request->validate($this->rules(partial: true));
 
         $contentItem->update(collect($validated)->except(['media_files', 'tariffs'])->all());
@@ -155,6 +163,8 @@ class ContentItemController extends Controller
      */
     public function destroy(Request $request, ContentItem $contentItem): JsonResponse|RedirectResponse
     {
+        $this->authorize('delete', $contentItem);
+
         $id = $contentItem->id;
         $contentItem->delete();
 

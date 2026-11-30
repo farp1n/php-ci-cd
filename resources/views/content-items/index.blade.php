@@ -5,7 +5,9 @@
 @section('content')
     <div class="d-flex justify-content-between align-items-center mb-3">
         <h1>Контент-матеріали</h1>
-        <a href="{{ route('content-items.create') }}" class="btn btn-primary">Додати новий матеріал</a>
+        @can('create', \App\Models\ContentItem::class)
+            <a href="{{ route('content-items.create') }}" class="btn btn-primary">Додати новий матеріал</a>
+        @endcan
     </div>
 
     <form method="GET" action="{{ route('content-items.index') }}" class="row g-2 mb-3">
@@ -60,12 +62,16 @@
                     <td>{{ $item->created_at->format('d.m.Y H:i') }}</td>
                     <td class="text-nowrap">
                         <a href="{{ route('content-items.show', $item) }}" class="btn btn-sm btn-info">Перегляд</a>
-                        <a href="{{ route('content-items.edit', $item) }}" class="btn btn-sm btn-warning">Редаг.</a>
-                        <form action="{{ route('content-items.destroy', $item) }}" method="POST" class="d-inline" onsubmit="return confirm('Дійсно видалити матеріал?');">
-                            @csrf
-                            @method('DELETE')
-                            <button type="submit" class="btn btn-sm btn-danger">Видалити</button>
-                        </form>
+                        @can('update', $item)
+                            <a href="{{ route('content-items.edit', $item) }}" class="btn btn-sm btn-warning">Редаг.</a>
+                        @endcan
+                        @can('delete', $item)
+                            <form action="{{ route('content-items.destroy', $item) }}" method="POST" class="d-inline" onsubmit="return confirm('Дійсно видалити матеріал?');">
+                                @csrf
+                                @method('DELETE')
+                                <button type="submit" class="btn btn-sm btn-danger">Видалити</button>
+                            </form>
+                        @endcan
                     </td>
                 </tr>
             @empty
