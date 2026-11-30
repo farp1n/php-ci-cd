@@ -21,15 +21,29 @@
                     <li class="nav-item"><a class="nav-link" href="{{ route('categories.index') }}">Категорії</a></li>
                     <li class="nav-item"><a class="nav-link" href="{{ route('subscriptions.index') }}">Підписки</a></li>
                 </ul>
-                {{-- Демо-перемикач ролі (тимчасово, до авторизації у ЛР №8) --}}
-                <form method="GET" action="{{ route('demo.role') }}" class="d-flex align-items-center gap-2">
-                    <span class="text-light small">Роль:</span>
-                    <select name="role" class="form-select form-select-sm" style="width:auto" onchange="this.form.submit()">
-                        @foreach (['subscriber' => 'Абонент', 'editor' => 'Редактор', 'administrator' => 'Адміністратор'] as $value => $label)
-                            <option value="{{ $value }}" @selected(session('cms_role', 'subscriber') === $value)>{{ $label }}</option>
-                        @endforeach
-                    </select>
-                </form>
+                <ul class="navbar-nav ms-auto">
+                    @guest
+                        <li class="nav-item"><a class="nav-link" href="{{ route('login') }}">Увійти</a></li>
+                        <li class="nav-item"><a class="nav-link" href="{{ route('register') }}">Реєстрація</a></li>
+                    @endguest
+
+                    @auth
+                        <li class="nav-item">
+                            <span class="nav-link text-info">
+                                {{ auth()->user()->name }}
+                                @if (auth()->user()->role)
+                                    <span class="badge bg-info text-dark">{{ auth()->user()->role->name }}</span>
+                                @endif
+                            </span>
+                        </li>
+                        <li class="nav-item">
+                            <form action="{{ route('logout') }}" method="POST" class="d-inline">
+                                @csrf
+                                <button type="submit" class="btn btn-link nav-link">Вийти</button>
+                            </form>
+                        </li>
+                    @endauth
+                </ul>
             </div>
         </div>
     </nav>
